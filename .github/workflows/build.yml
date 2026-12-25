@@ -1,0 +1,53 @@
+name: Build ManualGear
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil file kita
+        uses: actions/checkout@v4
+
+      - name: Pasang Android NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+
+      - name: Siapkan SDK
+        run: |
+          git clone https://github.com/kudanilll/gtasa-android-plugins-base sdk
+          git -C sdk checkout 9b0f47714f3206cbbb2ef5870f276c0fb21155f4
+          cp main.cpp mgs_data.h sdk/
+          cat > sdk/Android.mk <<'MK'
+          LOCAL_PATH := $(call my-dir)
+          include $(CLEAR_VARS)
+          LOCAL_MODULE := ManualGear
+          LOCAL_SRC_FILES := main.cpp mod/logger.cpp mod/config.cpp
+          LOCAL_C_INCLUDES := $(LOCAL_PATH) $(LOCAL_PATH)/plugin-sdk $(LOCAL_PATH)/mod/thirdparty
+          LOCAL_CPPFLAGS := -O2 -DNDEBUG -std=c++17 -fvisibility=hidden
+          ifeq ($(TARGET_ARCH_ABI),armeabi-v7a)
+          LOCAL_CPPFLAGS += -mfloat-abi=softfp
+          endif
+          LOCAL_LDLIBS := -llog
+          LOCAL_LDFLAGS := -Wl,--exclude-libs,ALL
+          include $(BUILD_SHARED_LIBRARY)
+          MK
+
+      - name: Build .so (32-bit dan 64-bit)
+        run: |
+          cd sdk
+          set -o pipefail
+          ${{ steps.ndk.outputs.ndk-path }}/ndk-build NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk 2>&1 | tee ../build.log
+
+      - name: Ringkasan error
+        if: failure()
+        run: grep -m 15 -E "error|Error" build.log || echo "build.log tidak berisi error"
+
+      - name: Simpan hasil
+        uses: actions/upload-artifact@v4
+        with:
+          name: ManualGear-so
+          path: sdk/libs/
